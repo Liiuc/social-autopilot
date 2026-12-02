@@ -1,0 +1,6 @@
+# Link dei video (creator che hanno dato il consenso)
+# Un link per riga. Le righe vuote e quelle che iniziano con # vengono ignorate.
+# Puoi modificare questo file dal telefono o dal computer.
+# Esempio:
+# https://www.youtube.com/watch?v=xxxxxxxxxxx
+

@@ -1,0 +1,62 @@
+# Social Autopilot - editing-hermes + n8n.
+# Postiz (publisher) lives in its own stack: infra/postiz/ (creates the shared network "autopilot-edge").
+# Usage:  cp docker-compose.example.yml docker-compose.yml && cp .env.example .env && docker compose up -d --build
+name: autopilot
+
+services:
+  editing-hermes:
+    build: ./editing-hermes            # FastAPI + ffmpeg + yt-dlp + openai + rclone
+    image: autopilot/editing-hermes:1
+    container_name: editing-hermes
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data/media:/media            # input, da_editare, pronti, pubblicati, scartati, musica
+      - ./data/hermes:/data            # SQLite state (state.db) + moment-score cache
+      - ./secrets:/secrets:ro          # gdrive-sa.json, youtube-cookies.txt (NOT in git)
+      - ./editing-hermes/rclone.conf:/app/rclone.conf:ro   # cp rclone.conf.example rclone.conf
+    expose:
+      - "8000"                         # internal only, reached by n8n
+    networks: [edge]
+    mem_limit: 1536m
+    cpus: 1.8
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    container_name: n8n
+    restart: unless-stopped
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}   # taken from .env; n8n never sees the other secrets
+      TZ: Europe/Rome
+      GENERIC_TIMEZONE: Europe/Rome
+      DB_TYPE: sqlite
+      N8N_HOST: <YOUR_DOMAIN>
+      N8N_PROTOCOL: https
+      N8N_PORT: "5678"
+      N8N_PATH: /n8n/
+      N8N_EDITOR_BASE_URL: https://<YOUR_DOMAIN>/n8n/
+      WEBHOOK_URL: https://<YOUR_DOMAIN>/n8n/
+      N8N_PROXY_HOPS: "1"
+      N8N_SECURE_COOKIE: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+      NODE_OPTIONS: --max-old-space-size=768
+    volumes:
+      - ./data/n8n:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro  # import with: docker exec n8n n8n import:workflow --separate --input=/workflows
+    expose:
+      - "5678"
+    networks: [edge]
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  edge:
+    name: autopilot-edge
+    external: true                     # created by infra/postiz/docker-compose.yml

@@ -1,0 +1,35 @@
+# secrets and local config
+.env
+*.env
+!.env.example
+segreti/
+secrets/
+*.pem
+*.key
+gdrive-sa.json
+youtube-cookies.txt
+cookies*.txt
+editing-hermes/rclone.conf
+
+# state, media, data
+*.db
+*.sqlite*
+media/
+data/
+hermes/
+backups/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4a
+*.mp3
+*.wav
+
+# python / editor
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+.DS_Store
