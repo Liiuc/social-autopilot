@@ -1,0 +1,17 @@
+# Caddy: reverse proxy con HTTPS automatico (Let's Encrypt).
+# /n8n/*  -> n8n (Fase 3)     tutto il resto -> Postiz
+{
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+autopilot.example.com {
+	encode zstd gzip
+	redir /n8n /n8n/ 308
+	# handle_path toglie /n8n prima di passare a n8n (n8n risponde su /)
+	handle_path /n8n/* {
+		reverse_proxy n8n:5678
+	}
+	handle {
+		reverse_proxy postiz:5000
+	}
+}

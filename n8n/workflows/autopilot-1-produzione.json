@@ -1,0 +1,181 @@
+{
+  "name": "Autopilot 1 - Produzione giornaliera",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Ogni giorno 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "13d41838-cd54-4de1-8f5f-60e299ea051a"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://editing-hermes:8000/sync-drive",
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "name": "Copia video da Google Drive",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "a1b2c3d4-e5f6-7890-abcd-syncdrive0001",
+      "onError": "continueRegularOutput",
+      "notes": "Copia (non sposta) i nuovi video dalla cartella Drive in media/input. Se manca la chiave, prosegue comunque con i file già presenti."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://editing-hermes:8000/produce",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({count: 2}) }}",
+        "options": {
+          "timeout": 3600000
+        }
+      },
+      "name": "Hermes: produci 2 clip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "93f1d2d0-c223-4c19-b574-8de2dba4f751"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "name": "Una clip alla volta",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ],
+      "id": "e4b54224-2d95-42b3-b3d1-8266bc0d3a37"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://editing-hermes:8000/texts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({id: $json.id}) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "name": "Hermes: testi inglese",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "id": "fc88b851-d91e-4ea3-95da-a506341e1e29"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://editing-hermes:8000/notify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({id: $json.id}) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "name": "Telegram: anteprima + pulsanti",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "c94ee2a5-c024-4181-8fd1-bdfc1d383d29"
+    }
+  ],
+  "connections": {
+    "Ogni giorno 9:00": {
+      "main": [
+        [
+          {
+            "node": "Copia video da Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hermes: produci 2 clip": {
+      "main": [
+        [
+          {
+            "node": "Una clip alla volta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Una clip alla volta": {
+      "main": [
+        [
+          {
+            "node": "Hermes: testi inglese",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hermes: testi inglese": {
+      "main": [
+        [
+          {
+            "node": "Telegram: anteprima + pulsanti",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copia video da Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Hermes: produci 2 clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Rome"
+  },
+  "active": false,
+  "id": "apProduzione0001"
+}

@@ -1,0 +1,257 @@
+# =============================================================================
+# Social Autopilot — Fase 2: Postiz self-hosted + Caddy (HTTPS automatico)
+# =============================================================================
+# Cartella sul server: /opt/autopilot/postiz   (comandi da lanciare lì dentro)
+#
+# Basato sul compose UFFICIALE di Postiz:
+#   https://github.com/gitroomhq/postiz-docker-compose  (docker-compose.yaml)
+#   https://docs.postiz.com/self-host/installation/docker-compose
+# Dal v2.12.0 Postiz richiede Temporal (+ Postgres dedicato + Elasticsearch),
+# quindi lo stack è: Postiz, Postgres, Redis, Temporal (4 contenitori) + Caddy.
+#
+# Differenze rispetto all'ufficiale (tutte volute):
+#   - Nessuna porta pubblicata, tranne Caddy (80 e 443). Postiz (5000),
+#     Postgres, Redis e Temporal restano raggiungibili solo dentro Docker.
+#   - Reti separate; quelle dei database/Temporal sono "internal" (niente
+#     accesso a Internet). Solo Postiz e Caddy escono su Internet.
+#   - Dati in cartelle (bind mount) sotto ./data, non in volumi anonimi.
+#   - Password dei database prese da .env, non quelle di esempio.
+#   - Limiti di memoria e rotazione dei log.
+#   - Spotlight (debug Sentry), temporal-admin-tools e temporal-ui: tolti o
+#     messi nel profilo "debug", che di default NON parte.
+#   - Immagini con versione fissata (vedi .env: POSTIZ_VERSION), non ":latest".
+# =============================================================================
+
+name: postiz
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------------------
+  # Reverse proxy: unico servizio esposto su Internet (80 e 443).
+  # Prende da solo il certificato Let's Encrypt per l'hostname nel Caddyfile.
+  # ---------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine
+    container_name: postiz-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy-data:/data        # certificati: NON cancellare (limiti Let's Encrypt)
+      - ./data/caddy-config:/config
+    networks:
+      - edge
+    depends_on:
+      postiz:
+        condition: service_started
+    mem_limit: 128m
+    logging: *logging
+
+  # ---------------------------------------------------------------------------
+  # Postiz (frontend + backend + worker nello stesso contenitore, porta 5000)
+  # La configurazione sta tutta nel file .env (generato da genera-env.sh).
+  # ---------------------------------------------------------------------------
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app:${POSTIZ_VERSION:-latest}
+    container_name: postiz
+    restart: unless-stopped
+    env_file:
+      - .env
+    expose:
+      - "5000"
+    volumes:
+      - ./data/postiz-config:/config/
+      - ./data/postiz-uploads:/uploads/
+    networks:
+      - edge             # Caddy -> Postiz, e uscita verso le API di YouTube/Meta/TikTok
+      - postiz-network   # Postgres e Redis
+      - temporal-network # Temporal
+    healthcheck:
+      test: ["CMD", "node", "-e", "const r=require('http').get('http://localhost:5000/',res=>process.exit(res.statusCode<500?0:1));r.on('error',()=>process.exit(1));r.setTimeout(4000,()=>{r.destroy();process.exit(1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    depends_on:
+      postiz-postgres:
+        condition: service_healthy
+      postiz-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    mem_limit: 2g
+    logging: *logging
+
+  postiz-postgres:
+    image: postgres:17-alpine
+    container_name: postiz-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTIZ_DB_PASSWORD:?manca POSTIZ_DB_PASSWORD nel file .env}
+      POSTGRES_USER: postiz-user
+      POSTGRES_DB: postiz-db-local
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks:
+      - postiz-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postiz-user -d postiz-db-local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 512m
+    logging: *logging
+
+  postiz-redis:
+    image: redis:7.2
+    container_name: postiz-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - ./data/redis:/data
+    networks:
+      - postiz-network
+    mem_limit: 256m
+    logging: *logging
+
+  # ---------------------------------------------------------------------------
+  # Stack Temporal (obbligatorio da Postiz v2.12.0)
+  # ---------------------------------------------------------------------------
+  temporal-elasticsearch:
+    image: elasticsearch:7.17.27
+    container_name: temporal-elasticsearch
+    restart: unless-stopped
+    environment:
+      - cluster.routing.allocation.disk.threshold_enabled=true
+      - cluster.routing.allocation.disk.watermark.low=512mb
+      - cluster.routing.allocation.disk.watermark.high=256mb
+      - cluster.routing.allocation.disk.watermark.flood_stage=128mb
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms256m -Xmx256m
+      - xpack.security.enabled=false
+    networks:
+      - temporal-network
+    expose:
+      - "9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS \"http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s\" || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    volumes:
+      # La cartella deve appartenere all'utente 1000 (vedi LEGGIMI.md, passo 1).
+      - ./data/elasticsearch:/usr/share/elasticsearch/data
+    mem_limit: 1g
+    logging: *logging
+
+  temporal-postgresql:
+    image: postgres:16
+    container_name: temporal-postgresql
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${TEMPORAL_DB_PASSWORD:?manca TEMPORAL_DB_PASSWORD nel file .env}
+    networks:
+      - temporal-network
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - ./data/temporal-postgres:/var/lib/postgresql/data
+    mem_limit: 512m
+    logging: *logging
+
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    container_name: temporal
+    restart: unless-stopped
+    # Nessuna porta pubblicata: Postiz lo raggiunge come temporal:7233 dentro Docker.
+    # (L'ufficiale lo pubblica su 127.0.0.1:7233; qui non serve.)
+    depends_on:
+      temporal-postgresql:
+        condition: service_healthy
+      temporal-elasticsearch:
+        condition: service_healthy
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=temporal
+      - POSTGRES_PWD=${TEMPORAL_DB_PASSWORD:?manca TEMPORAL_DB_PASSWORD nel file .env}
+      - POSTGRES_SEEDS=temporal-postgresql
+      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
+      - ENABLE_ES=true
+      - ES_SEEDS=temporal-elasticsearch
+      - ES_VERSION=v7
+      - TEMPORAL_NAMESPACE=default
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - ./dynamicconfig:/etc/temporal/config/dynamicconfig
+    mem_limit: 768m
+    logging: *logging
+
+  # ---------------------------------------------------------------------------
+  # Solo per debug: interfaccia web di Temporal. Non parte di default.
+  #   docker compose --profile debug up -d temporal-ui
+  # Poi dal tuo PC:  ssh -L 8080:127.0.0.1:8080 autopilot@<YOUR_SERVER_IP>
+  # e apri http://localhost:8080
+  # ---------------------------------------------------------------------------
+  temporal-ui:
+    profiles: [debug]
+    image: temporalio/ui:2.34.0
+    container_name: temporal-ui
+    restart: unless-stopped
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://127.0.0.1:3000
+    networks:
+      - temporal-network
+      - edge             # serve solo per poter pubblicare la porta su 127.0.0.1
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      temporal:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *logging
+
+# =============================================================================
+# Reti
+#   edge             : con accesso a Internet. Caddy, Postiz (e in futuro n8n,
+#                      Hermes, se li metti dietro lo stesso Caddy).
+#   postiz-network   : Postiz <-> Postgres, Redis. Senza accesso a Internet.
+#   temporal-network : Postiz <-> Temporal e i suoi database. Senza Internet.
+# =============================================================================
+networks:
+  edge:
+    name: autopilot-edge
+  postiz-network:
+    internal: true
+  temporal-network:
+    internal: true
+    name: temporal-network

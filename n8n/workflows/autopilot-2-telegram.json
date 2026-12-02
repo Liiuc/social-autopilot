@@ -1,0 +1,61 @@
+{
+  "name": "Autopilot 2 - Approvazione Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram-autopilot",
+        "options": {}
+      },
+      "name": "Telegram webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "8537b599-2eac-4d5d-93a9-83a9a8e05d3a",
+      "webhookId": "0c1f03f3-2f0b-4ba7-9437-dea5d99b9e36"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://editing-hermes:8000/telegram/handle",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({secret: $json.headers['x-telegram-bot-api-secret-token'] || '', update: $json.body}) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "name": "Hermes: gestisci update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "b7c1e2d3-4f56-7890-abcd-ef1234567890",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Telegram webhook": {
+      "main": [
+        [
+          {
+            "node": "Hermes: gestisci update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Rome"
+  },
+  "active": false,
+  "id": "apTelegram000002"
+}

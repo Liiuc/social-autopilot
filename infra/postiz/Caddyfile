@@ -1,0 +1,19 @@
+# Caddy: reverse proxy con HTTPS automatico (Let's Encrypt).
+# Servizio "caddy" nel docker-compose.yml. Postiz risponde su postiz:5000
+# (proxy interno già incluso nell'immagine Postiz, come da docs.postiz.com).
+#
+# Caddy ottiene e rinnova da solo il certificato per l'hostname qui sotto,
+# se la porta 80 e la 443 sono raggiungibili da Internet e il nome punta al server.
+# Reindirizza da solo http -> https.
+{
+	# Solo per le prove: decommenta per usare Let's Encrypt STAGING (certificato
+	# non valido per i browser, ma senza limiti). Poi ricommenta, cancella
+	# ./data/caddy-data/* e riavvia caddy per avere quello vero.
+	# Let's Encrypt produzione: max 5 certificati a settimana per lo stesso nome.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+autopilot.example.com {
+	encode zstd gzip
+	reverse_proxy postiz:5000
+}
