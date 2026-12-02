@@ -1,0 +1,9 @@
+# Remote Google Drive in sola lettura (service account).
+# La chiave JSON sta in /secrets/gdrive-sa.json (montata da /opt/autopilot/segreti/).
+# I Google Doc vengono esportati come .txt per leggere link-video.
+[gdrive]
+type = drive
+scope = drive.readonly
+service_account_file = /secrets/gdrive-sa.json
+root_folder_id = <YOUR_GDRIVE_FOLDER_ID>
+export_formats = txt
