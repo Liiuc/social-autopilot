@@ -123,16 +123,6 @@ Everything is configured via environment variables, see [.env.example](.env.exam
 
 Security notes: secrets live only in `.env` and mounted files (permissions 600), the service exposes no public port (only reachable from n8n on the Docker network), Telegram callbacks are accepted only from the configured group and validated with a webhook secret, and `/health` reports whether secrets are set, never their values.
 
-## Known limits
-
-- Single-user, single-channel, one worker; the daily flow holds a lock so only one run happens at a time.
-- Sources are 16:9 gameplay; vertical sources are handled but less tested.
-- yt-dlp needs fresh browser cookies from time to time; downloads stop when YouTube rejects them.
-- YouTube OAuth app is in Google's *testing* mode: refresh tokens expire after 7 days and, until the app passes the YouTube API audit, uploads may be restricted to private. See <https://developers.google.com/identity/protocols/oauth2#expiration> and <https://developers.google.com/youtube/v3/guides/uploading_a_video>.
-- Background music carries a Content ID risk (claims, muted or blocked videos).
-- No automated unit tests beyond a smoke test; the SSIM and moment-selection logic were validated by hand on real clips.
-- No performance numbers are published here on purpose: there is no analytics collection in the project yet.
-
 ## Roadmap
 
 - Instagram Reels via the Instagram Graph API (Meta app, Business/Creator account). <https://developers.facebook.com/docs/instagram-platform/content-publishing>
@@ -140,15 +130,6 @@ Security notes: secrets live only in `.env` and mounted files (permissions 600),
 - YouTube API Services audit, to lift upload restrictions and stop the 7-day token expiry. Form: <https://support.google.com/youtube/contact/yt_api_form>
 - Split `app.py` into modules and add unit tests for the scoring and gate logic.
 - Collect per-video analytics to close the loop (which moments and titles perform).
-
-## Lessons learned
-
-- **SSIM false positives come from misaligned frames.** The first quality gate compared frames extracted separately from the output and the source, so on fast scenes they were a few frames apart and SSIM dropped (a good clip scored 0.86 against a 0.88 threshold). Fix: extract *one* frame per side at the *exact same instant* (input seek), compare at 3 points and take the best, threshold 0.82. Good clips now score about 0.94-0.97 and deliberately distorted copies about 0.61-0.70 in my tests. A failed clip now triggers a retry on another window instead of being lost.
-- **Telegram showed "square, squashed" previews.** The file was correct: `sendVideo` was called without `width`/`height`, so Telegram guessed the box. The service now sends ffprobe dimensions, `supports_streaming` and a thumbnail, then reads back the dimensions Telegram reports and deletes the message if they differ.
-- **"Squashed" clips were really letterboxed.** A 16:9 source placed whole into 9:16 becomes a thin strip between huge blurred bands. The layout now center-crops landscape sources to 1:1 over a blurred background, and never stretches (uniform scale + `setsar=1`, enforced by the gate).
-- **yt-dlp cookies rotate.** A cookie file stops working after a while; the pipeline treats an auth error as "stop the batch" rather than hammering YouTube, and the runbook documents the refresh.
-- **OAuth in testing mode expires every 7 days.** Easy to miss because everything works for a week; it is now a documented weekly check and a roadmap item (audit).
-- **Reliable beats clever.** Moment selection is deterministic and cached, the LLM verdicts are cached per window, and every external call has a fallback or a clear error in the Telegram group.
 
 ## Copyright and platform terms
 
