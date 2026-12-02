@@ -448,7 +448,7 @@ def car_verdict(src_path, st, length):
     cl = openai_client()
     if not cl or len(imgs) < 2:
         return None
-    prompt = ("These are frames from a few seconds of GTA 6 gameplay. Is the player's car clearly visible from outside "
+    prompt = (f"These are frames from a few seconds of {GAME_NAME} gameplay. Is the player's car clearly visible from outside "
               "(third-person view of a car driving) in most frames? Rate how fast it seems to be going, 0 (parked/"
               "walking/menu) to 10 (very high speed). Reply only with the JSON.")
     r = cl.responses.create(model=MODEL, input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}] + imgs}],
@@ -780,6 +780,8 @@ def openai_client():
     return OpenAI(api_key=key)
 
 MODEL = env("OPENAI_MODEL", "gpt-6-luna")
+GAME_NAME = env("GAME_NAME", "open-world racing game")  # shown to the LLM and in fallback titles
+MAIN_HASHTAGS = env("CHANNEL_HASHTAGS", "#Shorts #Gaming")  # hashtags the LLM must always include
 
 def ask_json(prompt, schema):
     cl = openai_client()
@@ -796,7 +798,7 @@ def hermes_choose(sources):
         try:
             lst = [{"n": i, "file": Path(s["path"]).name, "clips_already_made": len(json.loads(s["used"] or "[]"))}
                    for i, s in enumerate(cand[:20])]
-            out = ask_json("You run a YouTube Shorts channel about people driving at full speed across the GTA 6 map. "
+            out = ask_json(f"You run a YouTube Shorts channel about people driving at full speed across the {GAME_NAME} map. "
                            "Pick the source video for the next Short: prefer sources with fewer clips already made, "
                            "keep variety. Candidates: " + json.dumps(lst),
                            {"type": "object", "properties": {"n": {"type": "integer"}, "reason": {"type": "string"}},
@@ -955,8 +957,8 @@ def produce(req: ProduceReq):
                       "layout": clip_info["layout"], "check": clip_info["check"]})
     return {"items": items, "errors": errors, "downloads": downloads, "songs": songs}
 
-FALLBACK_TITLES = ["Full Speed Across the GTA 6 Map 🔥", "Flat Out Through Leonida", "No Brakes in GTA 6",
-                   "GTA 6: Driving at the Limit", "Pedal to the Floor in GTA 6"]
+FALLBACK_TITLES = [f"Full Speed Across the {GAME_NAME} Map 🔥", "Flat Out, No Brakes", f"No Brakes in {GAME_NAME}",
+                   f"{GAME_NAME}: Driving at the Limit", f"Pedal to the Floor in {GAME_NAME}"]
 
 def make_texts(v, avoid=None):
     """Hermes (OpenAI) scrive titolo/descrizione/hashtag. avoid = titoli già scartati da non ripetere."""
@@ -977,10 +979,10 @@ def make_texts(v, avoid=None):
     try:
         out = ask_json(
             "Write the texts for a YouTube Short / Instagram Reel / TikTok in ENGLISH. Content: a "
-            f"{round(v['duration'])}-second gameplay clip of someone driving at full speed across the GTA 6 map "
+            f"{round(v['duration'])}-second gameplay clip of someone driving at full speed across the {GAME_NAME} map "
             f"(source file: {src}). Rules: title max 70 characters, punchy, no clickbait lies, no emojis spam (max 1); "
             "description 1-2 short sentences with a call to follow; 5-8 relevant hashtags without spaces, each starting "
-            "with #, always include #GTA6 and #Shorts. Do not claim facts about the game you are not sure of." + extra,
+            f"with #, always include {MAIN_HASHTAGS}. Do not claim facts about the game you are not sure of." + extra,
             {"type": "object", "properties": {"title": {"type": "string"}, "description": {"type": "string"},
                                               "hashtags": {"type": "array", "items": {"type": "string"}}},
              "required": ["title", "description", "hashtags"], "additionalProperties": False})
@@ -992,8 +994,8 @@ def make_texts(v, avoid=None):
             origin = "fallback (manca OPENAI_API_KEY)"
         free = [t for t in FALLBACK_TITLES if t not in avoid] or FALLBACK_TITLES
         out = {"title": random.choice(free),
-               "description": "Flooring it through Leonida. Follow for daily GTA 6 driving clips!",
-               "hashtags": ["#GTA6", "#Shorts", "#GTAVI", "#Gaming", "#GTA6Gameplay", "#Speed"]}
+               "description": f"Flooring it. Follow for daily {GAME_NAME} driving clips!",
+               "hashtags": MAIN_HASHTAGS.split() + ["#Speed"]}
     tags = [("#" + re.sub(r"[^\w]", "", h.lstrip("#"))) for h in out["hashtags"] if re.sub(r"[^\w]", "", h)][:10]
     upd_video(v["id"], title=out["title"][:100], description=out["description"], hashtags=tags, texts_source=origin)
     return {"id": v["id"], "title": out["title"][:100], "description": out["description"], "hashtags": tags, "source": origin}

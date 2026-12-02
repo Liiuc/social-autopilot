@@ -119,7 +119,7 @@ Content you provide: videos in the Drive folder, a Google Doc named `link-video`
 
 ## Configuration
 
-Everything is configured via environment variables, see [.env.example](.env.example). Highlights: `PUBLISH_PRIVACY` (`private|unlisted|public`, an invalid value stops publishing instead of guessing), `PUBLISH_MODE` (`now|schedule`), `SSIM_MIN`, `CHECK_RETRIES`, `REGEN_MAX`, `CAR_CHECK`, clip durations, music/game volume.
+Everything is configured via environment variables, see [.env.example](.env.example). Highlights: `GAME_NAME` and `CHANNEL_HASHTAGS` (the game and hashtags used in prompts and fallback titles), `PUBLISH_PRIVACY` (`private|unlisted|public`, an invalid value stops publishing instead of guessing), `PUBLISH_MODE` (`now|schedule`), `SSIM_MIN`, `CHECK_RETRIES`, `REGEN_MAX`, `CAR_CHECK`, clip durations, music/game volume.
 
 Security notes: secrets live only in `.env` and mounted files (permissions 600), the service exposes no public port (only reachable from n8n on the Docker network), Telegram callbacks are accepted only from the configured group and validated with a webhook secret, and `/health` reports whether secrets are set, never their values.
 
